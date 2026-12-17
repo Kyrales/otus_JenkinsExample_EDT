@@ -1,6 +1,6 @@
 version: 2  # Версия формата конфигурации v8-ci.
 default_profile: "server"  # Профиль, выбранный при запуске без --profile.
-default_pipeline: ci  # Конвейер, выбранный при запуске без имени.
+default_pipeline: "ci-parallel"  # Конвейер, выбранный при запуске без имени.
 
 scheduling:
   max_parallel: 4
@@ -70,7 +70,7 @@ profiles:  # Профили окружения и подключений к ИБ
         prepare: otus_jenkins_example_ci_prepare  # Имя базы для этапа подготовки.
         syntax: otus_jenkins_example_ci_syntax  # Отдельная база синтаксической проверки.
         yaxunit: otus_jenkins_example_ci_yaxunit  # Имя базы для тестов YAxUnit.
-        va: otus_jenkins_example_ci_va  # Имя базы для тестов Vanessa Automation.
+        va: "otus_jenkins_example_ci_va, otus_jenkins_example_ci_va2"  # Имя базы для тестов Vanessa Automation.
       locks:  # Блокировка параллельной работы с базами.
         mode: local  # Блокировки хранятся локально.
         root: build/v8-ci/server-locks  # Каталог файлов блокировок.
@@ -101,26 +101,43 @@ pipelines:  # Именованные последовательности эта
     - v8.cleanup  # Удалить временные данные ИБ запуска и освободить резервирование.
 
   ci-parallel:  # Конвейер с параллельным запуском va
-    - step: v8.prepare  # Подготовить рабочую информационную базу.
-      timeout: 8m  # Внешний лимит выполнения этапа v8.prepare.
-    - step: v8.syntax  # Проверить подготовленную базу Конфигуратором.
-      needs: [v8.prepare]
-      timeout: 20m
-    - step: v8.test.yaxunit  # Выполнить модульные тесты YAxUnit.
-      needs: [v8.prepare]
-      timeout: 4m  # Внешний лимит выполнения этапа v8.test.yaxunit.
-      retry: 1  # Не более одной дополнительной попытки по политике v8-ci.
-    - step: v8.test.va  # Выполнить сценарии Vanessa Automation.
-      needs: [v8.test.yaxunit]
-      timeout: 6m  # Лимит выполнения этапа v8.test.va.
-      retry: 1  # Не более одной дополнительной попытки по политике v8-ci.
-      tag: "Поступление1"
-    - step: v8.test.va  # Выполнить сценарии Vanessa Automation.
-      needs: [v8.test.yaxunit]
-      timeout: 6m  # Лимит выполнения этапа v8.test.va.
-      retry: 1  # Не более одной дополнительной попытки по политике v8-ci.
-      tag: "Поступление2"
-    - {"step":"v8.cleanup"}  # Удалить временные данные ИБ запуска и освободить резервирование.
+    description: "Параллельные потоки"
+    steps:
+      - step: "v8.prepare"
+        timeout: "8m"
+        id: "prepare"
+        needs: []
+      - step: "v8.syntax"
+        needs:
+          - "prepare"
+        timeout: "20m"
+        id: "syntax"
+      - step: "v8.test.yaxunit"
+        needs:
+          - "prepare"
+        timeout: "4m"
+        retry: 1
+        id: "yaxunit"
+      - step: "v8.test.va"
+        needs:
+          - "yaxunit"
+        timeout: "6m"
+        retry: 1
+        tag: "Поступление1"
+        id: "vanessa-1"
+      - step: "v8.test.va"
+        needs:
+          - "yaxunit"
+        timeout: "6m"
+        retry: 1
+        tag: "Поступление2"
+        id: "vanessa-2"
+      - id: "cleanup"
+        step: "v8.cleanup"
+        needs:
+          - "syntax"
+          - "vanessa-1"
+          - "vanessa-2"
   
   release:  # Конвейер release, запускаемый по имени.
     - step: v8.prepare  # Подготовить рабочую информационную базу.
